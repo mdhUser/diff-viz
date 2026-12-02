@@ -57,18 +57,66 @@ function SettingRow({ title, hint, children }: { title: string; hint: string; ch
   );
 }
 
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not([disabled])',
+  'input:not([disabled])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(',');
+
+export function trapDialogTabKey(event: KeyboardEvent, dialog: HTMLElement): void {
+  if (event.key !== 'Tab') return;
+  const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+    (element) => element.getAttribute('aria-hidden') !== 'true',
+  );
+  if (focusable.length === 0) {
+    event.preventDefault();
+    dialog.focus();
+    return;
+  }
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  const active = document.activeElement;
+  const outside = !dialog.contains(active);
+  if (event.shiftKey && (active === first || outside)) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && (active === last || outside)) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+
+export function restoreDialogFocus(element: HTMLElement | null): void {
+  if (element?.isConnected) element.focus();
+}
+
 export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
   const { t, lang, setLang } = useI18n();
   const { settings, saveError, updateSettings } = useSettings();
+  const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return undefined;
+    const previousActiveElement = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Tab') {
+        event.stopImmediatePropagation();
+        if (dialogRef.current) trapDialogTabKey(event, dialogRef.current);
+        return;
+      }
       if (event.key !== 'Escape' && event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
       // Keep the review's global shortcuts (←/→/Esc) from firing behind the modal.
       event.stopImmediatePropagation();
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onCloseRef.current();
+      }
     };
     const previousOverflow = document.body.style.overflow;
     window.addEventListener('keydown', onKeyDown, true);
@@ -78,8 +126,9 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
       window.removeEventListener('keydown', onKeyDown, true);
       document.body.style.overflow = previousOverflow;
       window.clearTimeout(focusTimer);
+      restoreDialogFocus(previousActiveElement);
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -91,8 +140,10 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
+        tabIndex={-1}
         aria-labelledby="diff-viz-settings-title"
         className="w-full max-w-[440px] overflow-hidden rounded-2xl border border-line bg-[#fffdf8] shadow-[0_30px_80px_-40px_rgba(60,50,30,0.45)]"
       >

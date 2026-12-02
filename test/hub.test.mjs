@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { GitRepo } from '../src/git.mjs';
 import { buildReviewData } from '../src/collect.mjs';
 import { resolveHubPort, startHub } from '../src/hub.mjs';
+import { getLanguage } from '../src/i18n.mjs';
 import { writeReviewStore } from '../src/review-store.mjs';
 import { cleanup, commitAll, hubFetch, makeTempRepo, run, write } from './helpers.mjs';
 
@@ -754,6 +756,66 @@ test('a re-analysis keeps the scan cap the import asked for', async () => {
   } finally {
     await server.close();
     cleanup(repoDir);
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('hub keeps request languages isolated across delayed bodies and concurrent requests', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'diff-viz-hub-language-'));
+  const initialLanguage = getLanguage();
+  const server = await startHub({ port: 0, host: '127.0.0.1', open: false, quiet: true, home, auth: false });
+  try {
+    const bothRequestsStarted = new Promise((resolve) => {
+      let started = 0;
+      server.server.on('request', () => {
+        started += 1;
+        if (started === 2) resolve();
+      });
+    });
+    const delayedWorkspaceRequest = (language) => {
+      let request;
+      const response = new Promise((resolveResponse, rejectResponse) => {
+        request = http.request(
+          {
+            host: '127.0.0.1',
+            port: server.port,
+            path: '/api/workspace',
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Content-Length': 2,
+              'X-Diff-Viz-Lang': language,
+            },
+          },
+          (res) => {
+            let body = '';
+            res.setEncoding('utf8');
+            res.on('data', (chunk) => {
+              body += chunk;
+            });
+            res.on('end', () => resolveResponse({ status: res.statusCode, payload: JSON.parse(body) }));
+          },
+        );
+        request.on('error', rejectResponse);
+        request.flushHeaders();
+      });
+      return { response, sendBody: () => request.end('{}') };
+    };
+
+    const english = delayedWorkspaceRequest('en');
+    const chinese = delayedWorkspaceRequest('zh');
+    await bothRequestsStarted;
+    english.sendBody();
+    chinese.sendBody();
+    const [englishResponse, chineseResponse] = await Promise.all([english.response, chinese.response]);
+
+    assert.equal(englishResponse.status, 500);
+    assert.equal(englishResponse.payload.error, 'Missing workspace file path.');
+    assert.equal(chineseResponse.status, 500);
+    assert.equal(chineseResponse.payload.error, '缺少 workspace 文件路径。');
+    assert.equal(getLanguage(), initialLanguage, 'requests must not mutate the process-wide CLI language');
+  } finally {
+    await server.close();
     fs.rmSync(home, { recursive: true, force: true });
   }
 });

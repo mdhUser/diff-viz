@@ -159,20 +159,27 @@ SELECT * FROM t_driver;`;
   assert.equal(statements[2].line, 5);
 });
 
-test('handles MySQL # comments without treating # expressions as comments', () => {
+test('handles inline MySQL # comments without stripping # from strings or quoted identifiers', () => {
   const sql = `# heading with it's apostrophe
 INSERT INTO t_order (id) VALUES (1);
-SELECT * FROM t_driver; # trailing comment
-SELECT a # b FROM t_fleet;`;
+SELECT * FROM t_driver; # trailing ; DELETE FROM t_comment_fake;
+SELECT a; # b FROM t_fleet;
+SELECT * FROM t_after;
+SELECT '#literal', \`col#name\` FROM \`t#fleet\`; # JOIN t_comment_fake;`;
   const statements = extractSqlFileStatements(sql, { file: 'db/hash.sql' });
   assert.deepEqual(
     statements.map((statement) => statement.operation),
-    ['insert', 'select', 'select'],
+    ['insert', 'select', 'select', 'select', 'select'],
   );
   assert.deepEqual(statements[0].tables, ['t_order']);
   assert.deepEqual(statements[1].tables, ['t_driver']);
-  assert.deepEqual(statements[2].tables, ['t_fleet']);
-  assert.match(statements[2].rawSql, /#/);
+  assert.equal(statements[2].rawSql, 'SELECT a');
+  assert.deepEqual(statements[2].tables, []);
+  assert.deepEqual(statements[3].tables, ['t_after']);
+  assert.deepEqual(statements[4].tables, ['t#fleet']);
+  assert.match(statements[4].rawSql, /'#literal'/);
+  assert.match(statements[4].rawSql, /`col#name`/);
+  assert.ok(statements.every((statement) => !statement.tables.includes('t_comment_fake')));
 });
 
 test('groups statements by table for the database lane', () => {

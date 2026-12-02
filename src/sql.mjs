@@ -32,15 +32,6 @@ function lineAt(source, index) {
   return line;
 }
 
-function isHashCommentStart(text, index) {
-  for (let i = index - 1; i >= 0; i -= 1) {
-    const char = text[i];
-    if (char === '\n' || char === '\r' || char === ';') return true;
-    if (!/\s/.test(char)) return false;
-  }
-  return true;
-}
-
 function stripComments(sql) {
   if (typeof sql !== 'string') return '';
   const text = sql.replace(/<!--[\s\S]*?-->/g, ' ');
@@ -94,7 +85,7 @@ function stripComments(sql) {
       i += 1;
       continue;
     }
-    if (char === '#' && next !== '{' && isHashCommentStart(text, i)) {
+    if (char === '#' && next !== '{') {
       inLineComment = true;
       continue;
     }
@@ -295,7 +286,7 @@ function meaningfulSqlOffset(piece) {
       index = close + 2;
       continue;
     }
-    if (piece[index] === '#' && piece[index + 1] !== '{' && isHashCommentStart(piece, index)) {
+    if (piece[index] === '#' && piece[index + 1] !== '{') {
       const nl = piece.indexOf('\n', index + 1);
       if (nl === -1) return piece.length;
       index = nl + 1;
@@ -356,7 +347,7 @@ export function extractSqlFileStatements(source, { file = '' } = {}) {
       i += 1;
       continue;
     }
-    if (char === '#' && next !== '{' && isHashCommentStart(text, i)) {
+    if (char === '#' && next !== '{') {
       inLineComment = true;
       continue;
     }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   FolderGit2,
@@ -16,11 +16,25 @@ import { cn } from '../cn';
 import { useI18n } from '../i18n';
 import { SettingsButton } from './SettingsButton';
 
-const CARD_W = 264;
+const CARD_W = 280;
 const CARD_H = 118;
-const GAP_X = 168;
+const GAP_X = 220;
 const GAP_Y = 42;
 const PAD = 56;
+const LANE_TOP = 32;
+const LANE_GAP = 38;
+
+function edgeColor(kind: string): string {
+  if (kind === 'rpc' || kind === 'http') return '#6b7fd0';
+  if (kind === 'mq') return '#c47a2c';
+  if (kind === 'manifest') return '#8b9188';
+  return '#b6a68e';
+}
+
+function edgeMarkerKind(kind: string): string {
+  if (kind === 'http') return 'rpc';
+  return kind === 'rpc' || kind === 'mq' || kind === 'manifest' ? kind : 'other';
+}
 
 interface WorkspaceVersion {
   reviewId: string;
@@ -110,26 +124,124 @@ export function WorkspaceView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [meta.file, data.meta.reviewId]);
 
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const [viewportWidth, setViewportWidth] = useState(0);
+
+  useEffect(() => {
+    const element = canvasRef.current;
+    if (!element) return;
+    const update = () => setViewportWidth(element.clientWidth);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
   const layout = useMemo(() => {
     const columns = rankColumns(repos, edges);
+    const rankOf = new Map<string, number>();
+    for (const [rank, list] of columns) for (const repo of list) rankOf.set(repo.id, rank);
     const position = new Map<string, { x: number; y: number; repo: WorkspaceRepo }>();
     const maxRank = Math.max(0, ...[...columns.keys()]);
     const maxRows = Math.max(1, ...[...columns.values()].map((list) => list.length));
-    const height = Math.max(PAD * 2 + maxRows * CARD_H + (maxRows - 1) * GAP_Y, 420);
+    const gapX = GAP_X;
+    const cardW =
+      viewportWidth > 0 && maxRank > 0
+        ? Math.max(232, Math.min(CARD_W, (viewportWidth - PAD * 2 - GAP_X * maxRank) / (maxRank + 1)))
+        : CARD_W;
+    const longPairs = new Set<string>();
+    for (const edge of edges) {
+      const fromRank = rankOf.get(edge.from);
+      const toRank = rankOf.get(edge.to);
+      if (fromRank === undefined || toRank === undefined) continue;
+      if (Math.abs(fromRank - toRank) > 1) longPairs.add(`${edge.from}->${edge.to}`);
+    }
+    const laneSpace = longPairs.size > 0 ? LANE_TOP + longPairs.size * LANE_GAP : 0;
+    const cardsTop = PAD + laneSpace;
+    const height = Math.max(cardsTop + PAD + maxRows * CARD_H + (maxRows - 1) * GAP_Y, 420);
     for (const [rank, list] of columns) {
       const columnHeight = list.length * CARD_H + (list.length - 1) * GAP_Y;
-      const top = (height - columnHeight) / 2;
+      const top = cardsTop + (height - cardsTop - PAD - columnHeight) / 2;
       list.forEach((repo, index) => {
         position.set(repo.id, {
-          x: PAD + rank * (CARD_W + GAP_X),
+          x: PAD + rank * (cardW + gapX),
           y: top + index * (CARD_H + GAP_Y),
           repo,
         });
       });
     }
-    const width = PAD * 2 + (maxRank + 1) * CARD_W + maxRank * GAP_X;
-    return { position, width, height };
-  }, [repos, edges]);
+    const width = PAD * 2 + (maxRank + 1) * cardW + maxRank * gapX;
+    return { position, rankOf, width, height, gapX, cardW, laneCount: longPairs.size };
+  }, [repos, edges, viewportWidth]);
+
+  const edgeRoutes = useMemo(() => {
+    const groups = new Map<string, ServiceEdge[]>();
+    for (const edge of edges) {
+      const key = `${edge.from}->${edge.to}`;
+      const group = groups.get(key);
+      if (group) group.push(edge);
+      else groups.set(key, [edge]);
+    }
+    const routes: Array<{
+      key: string;
+      path: string;
+      labelX: number;
+      labelY: number;
+      labelWidth: number;
+      color: string;
+      edges: ServiceEdge[];
+    }> = [];
+    let longIndex = 0;
+    for (const [key, group] of groups) {
+      const edge = group[0];
+      const from = layout.position.get(edge.from);
+      const to = layout.position.get(edge.to);
+      if (!from || !to) continue;
+      const fromRank = layout.rankOf.get(edge.from) ?? 0;
+      const toRank = layout.rankOf.get(edge.to) ?? 0;
+      const rightToLeft = fromRank > toRank;
+      const color = edgeColor(edge.kind);
+      if (Math.abs(fromRank - toRank) === 1) {
+        const x1 = rightToLeft ? from.x : from.x + layout.cardW;
+        const x2 = rightToLeft ? to.x + layout.cardW : to.x;
+        const y1 = from.y + CARD_H / 2;
+        const y2 = to.y + CARD_H / 2;
+        const bend = Math.max(36, Math.abs(x1 - x2) * 0.45) * (rightToLeft ? -1 : 1);
+        const path = `M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`;
+        routes.push({
+          key,
+          path,
+          labelX: (x1 + x2) / 2,
+          labelY: (y1 + y2) / 2 - 22,
+          labelWidth: Math.max(144, layout.gapX - 20),
+          color,
+          edges: group,
+        });
+      } else {
+        const laneY = PAD + LANE_TOP + longIndex * LANE_GAP;
+        longIndex += 1;
+        const startX = from.x + layout.cardW / 2;
+        const endX = to.x + layout.cardW / 2;
+        const direction = endX >= startX ? 1 : -1;
+        const path = [
+          `M ${startX} ${from.y}`,
+          `Q ${startX} ${laneY}, ${startX + direction * 26} ${laneY}`,
+          `L ${endX - direction * 26} ${laneY}`,
+          `Q ${endX} ${laneY}, ${endX} ${to.y}`,
+        ].join(' ');
+        routes.push({
+          key,
+          path,
+          labelX: (startX + endX) / 2,
+          labelY: laneY - 20,
+          labelWidth: 260,
+          color,
+          edges: group,
+        });
+      }
+    }
+    return routes;
+  }, [edges, layout]);
 
   return (
     <div className="app-bg flex h-screen flex-col overflow-hidden">
@@ -300,7 +412,7 @@ export function WorkspaceView({
         </div>
       ) : null}
 
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div ref={canvasRef} className="min-h-0 flex-1 overflow-auto">
         {repos.length === 0 ? (
           <div className="flex h-full items-center justify-center text-[11px] text-mist-500">
             {t('工作区里没有可用仓库')}
@@ -308,35 +420,74 @@ export function WorkspaceView({
         ) : (
           <div className="relative" style={{ width: layout.width, height: layout.height }}>
             <svg className="pointer-events-none absolute inset-0" width={layout.width} height={layout.height}>
-              {edges.map((edge) => {
-                const from = layout.position.get(edge.from);
-                const to = layout.position.get(edge.to);
-                if (!from || !to) return null;
-                // line runs from the dependent (right) edge to the dependency (left) edge
-                const x1 = from.x;
-                const y1 = from.y + CARD_H / 2;
-                const x2 = to.x + CARD_W;
-                const y2 = to.y + CARD_H / 2;
-                const distance = Math.max(40, Math.abs(x1 - x2) / 2);
-                const path = `M ${x1} ${y1} C ${x1 - distance} ${y1}, ${x2 + distance} ${y2}, ${x2} ${y2}`;
-                return (
-                  <g key={`${edge.from}-${edge.to}`}>
-                    <path d={path} fill="none" stroke="#c9bda9" strokeWidth={1.5} />
-                    <circle cx={x2} cy={y2} r={3} fill="#b6a68e" />
-                    <text
-                      x={(x1 + x2) / 2}
-                      y={(y1 + y2) / 2 - 8}
-                      textAnchor="middle"
-                      className="fill-[#a8987f]"
-                      fontSize={10}
-                      fontFamily="ui-monospace, monospace"
-                    >
-                      {edge.via || edge.kind}
-                    </text>
-                  </g>
-                );
-              })}
+              <defs>
+                {['rpc', 'mq', 'manifest', 'other'].map((kind) => (
+                  <marker
+                    key={kind}
+                    id={`workspace-edge-arrow-${kind}`}
+                    viewBox="0 0 10 10"
+                    refX="8"
+                    refY="5"
+                    markerWidth="6"
+                    markerHeight="6"
+                    orient="auto"
+                  >
+                    <path d="M 0 0 L 10 5 L 0 10 z" fill={edgeColor(kind)} />
+                  </marker>
+                ))}
+              </defs>
+              {edgeRoutes.map((route) => (
+                <path
+                  key={route.key}
+                  d={route.path}
+                  fill="none"
+                  stroke={route.color}
+                  strokeWidth={1.6}
+                  strokeOpacity={0.8}
+                  strokeLinecap="round"
+                  markerEnd={`url(#workspace-edge-arrow-${edgeMarkerKind(route.edges[0].kind)})`}
+                />
+              ))}
             </svg>
+
+            {edgeRoutes.map((route) => (
+              <div
+                key={`label-${route.key}`}
+                className="absolute z-10 -translate-x-1/2 -translate-y-1/2"
+                style={{ left: route.labelX, top: route.labelY, maxWidth: route.labelWidth }}
+                title={route.edges.map((edge) => `${edge.kind}: ${edge.via || ''}`).join('\n')}
+              >
+                <div className="rounded-md border border-line/90 bg-[#fffdf8]/98 px-2 py-1 shadow-[0_3px_10px_-6px_rgba(60,50,30,0.45)]">
+                  {route.edges.slice(0, 2).map((edge, index) => (
+                    <div
+                      key={`${route.key}-${index}`}
+                      className={cn('flex items-start gap-1.5', index > 0 && 'mt-0.5')}
+                    >
+                      <span
+                        className="mt-[1px] shrink-0 rounded px-1 py-[1px] text-[7.5px] font-medium uppercase tracking-wide"
+                        style={{ color: edgeColor(edge.kind), backgroundColor: `${edgeColor(edge.kind)}1a` }}
+                      >
+                        {edge.kind}
+                      </span>
+                      <span
+                        className="text-[9px] leading-[1.35] text-mist-500"
+                        style={{
+                          display: '-webkit-box',
+                          WebkitLineClamp: 4,
+                          WebkitBoxOrient: 'vertical',
+                          overflow: 'hidden',
+                        }}
+                      >
+                        {edge.via || edge.kind}
+                      </span>
+                    </div>
+                  ))}
+                  {route.edges.length > 2 ? (
+                    <div className="mt-0.5 text-[8px] text-mist-600">+{route.edges.length - 2}</div>
+                  ) : null}
+                </div>
+              </div>
+            ))}
 
             {[...layout.position.values()].map(({ x, y, repo }) => {
               const impacted = !repo.changed && (repo.depth ?? 0) > 0;
@@ -346,7 +497,7 @@ export function WorkspaceView({
                   key={repo.id}
                   type="button"
                   onClick={() => onOpenReview(repo.reviewId)}
-                  style={{ left: x, top: y, width: CARD_W, height: CARD_H }}
+                  style={{ left: x, top: y, width: layout.cardW, height: CARD_H }}
                   className={cn(
                     'absolute flex flex-col justify-between rounded-xl border bg-[#fffdf8] px-3.5 py-3 text-left transition hover:-translate-y-0.5 hover:shadow-[0_14px_30px_-22px_rgba(60,50,30,0.55)]',
                     repo.changed
@@ -365,11 +516,11 @@ export function WorkspaceView({
                             repo.changed ? 'bg-amber' : impacted ? 'bg-accent' : 'bg-mist-600',
                           )}
                         />
-                        <span className="truncate text-[12px] font-medium text-mist-100">{repo.name}</span>
+                        <span className="truncate text-[12px] font-medium text-mist-100" title={repo.name}>{repo.name}</span>
                       </div>
                       <div className="mt-1 flex items-center gap-1 font-mono text-[9px] text-mist-600">
                         <GitBranch size={9} />
-                        <span className="truncate">{repo.branch || '—'}</span>
+                        <span className="truncate" title={repo.branch || undefined}>{repo.branch || '—'}</span>
                       </div>
                       {repo.scopeLabel && repo.scopeMode !== 'worktree' ? (
                         <div className="mt-0.5 truncate font-mono text-[8.5px] text-mist-600" title={repo.scopeLabel}>

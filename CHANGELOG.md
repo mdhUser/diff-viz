@@ -8,6 +8,21 @@ and version numbers follow [Semantic Versioning](https://semver.org/).
 Before releasing a new version, you must add `Added` / `Changed` / `Fixed` entries for that version and make
 `npm run release:check` pass.
 
+## [1.13.0] - 2026-12-02
+
+### Added
+
+- **Service dependencies in repository reviews**: when a repository is opened from a workspace, a compact strip above the graph shows the RPC/MQ/manifest links between services, both inbound and outbound. Clicking a service opens that repository's review; the file graph itself is unchanged.
+- **Readable workspace topology**: cross-column edges are routed through dedicated lanes above the cards, labels are real text cards with a kind badge and up to four lines, arrowheads match the edge kind, and cards shrink to fit the viewport instead of overlapping. Full values remain available on hover.
+
+### Fixed
+
+- **Settings no longer overwrite each other**: each browser PATCHes only the fields it edited, and a slow initial `GET /api/settings` can no longer replace a newer local edit or its localStorage cache. First-run migration still publishes the full cached settings.
+- **Settings dialog keyboard handling**: Tab / Shift+Tab stay inside the dialog, Escape closes it, and focus returns to the opener when it closes.
+- **Comment threads keep per-line state**: refreshing comments, switching language or changing the default expanded state no longer resets every manual expand/collapse choice. New anchors and new defaults still apply correctly.
+- **Inline MySQL `#` comments**: `#` now starts a comment after code on the same line, so trailing `; DELETE ...` text cannot create fake tables or statements. `#` inside strings and backtick identifiers is still preserved.
+- **Hub language isolation**: concurrent requests with different `X-Diff-Viz-Lang` headers use their own locale via `AsyncLocalStorage` instead of mutating the process-wide CLI language.
+
 ## [1.12.1] - 2026-11-26
 
 ### Fixed

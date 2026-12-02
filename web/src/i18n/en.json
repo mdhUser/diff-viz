@@ -346,5 +346,7 @@
   "评论气泡默认状态": "Comment bubble default",
   "行号旁的评论徽标仍可逐行展开/收起": "The comment badge next to each line still toggles that thread",
   "完成": "Done",
-  "设置只影响当前浏览器": "Settings only affect this browser"
+  "设置只影响当前浏览器": "Settings only affect this browser",
+  "服务依赖": "Service dependencies",
+  "本服务": "This service"
 }

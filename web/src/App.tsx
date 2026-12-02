@@ -10,6 +10,9 @@ import type {
   ReviewData,
   ReviewNode,
   ReviewTodo,
+  ServiceEdge,
+  WorkspaceMeta,
+  WorkspaceRepo,
 } from './types';
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
@@ -25,6 +28,7 @@ import { RepoPanel } from './components/RepoPanel';
 import { useI18n } from './i18n';
 import { ScanLimitBanner } from './components/ScanLimitBanner';
 import { WorkspaceView } from './components/WorkspaceView';
+import { ServiceDependencyBar } from './components/ServiceDependencyBar';
 import { computeLaneLayout, computeLayout, itemForNode, itemForTable, type GraphItem, type LaneSpec } from './layout';
 import { buildLaneSpecs, makeLaneKeyFn, type LaneGroupBy } from './lanes';
 import { apiEventUrl, apiFetch, describeResponseFailure, responseErrorDetail } from './api';
@@ -146,6 +150,11 @@ export function App() {
   const [hubAvailable, setHubAvailable] = useState(false);
   const [currentReviewId, setCurrentReviewId] = useState<string | null>(null);
   const [workspaceReturnId, setWorkspaceReturnId] = useState<string | null>(null);
+  const [workspaceContext, setWorkspaceContext] = useState<{
+    repos: WorkspaceRepo[];
+    serviceEdges: ServiceEdge[];
+  } | null>(null);
+  const workspaceContextCache = useRef(new Map<string, { repos: WorkspaceRepo[]; serviceEdges: ServiceEdge[] }>());
   const currentReviewIdRef = useRef<string | null>(null);
   currentReviewIdRef.current = currentReviewId;
   const [repoPanelOpen, setRepoPanelOpen] = useState(false);
@@ -234,6 +243,40 @@ export function App() {
     },
     [hydrateData, lang],
   );
+
+  useEffect(() => {
+    if (!workspaceReturnId || !currentReviewId || currentReviewId === workspaceReturnId) {
+      setWorkspaceContext(null);
+      return undefined;
+    }
+    const cached = workspaceContextCache.current.get(workspaceReturnId);
+    if (cached) {
+      setWorkspaceContext(cached);
+      return undefined;
+    }
+    const controller = new AbortController();
+    setWorkspaceContext(null);
+    void (async () => {
+      try {
+        const response = await apiFetch(
+          `/api/data?review=${encodeURIComponent(workspaceReturnId)}&t=${Date.now()}`,
+          { cache: 'no-store', signal: controller.signal },
+        );
+        if (!response.ok) return;
+        const payload = (await response.json()) as { meta?: WorkspaceMeta };
+        if (!payload.meta?.workspace) return;
+        const context = {
+          repos: payload.meta.repos ?? [],
+          serviceEdges: payload.meta.serviceEdges ?? [],
+        };
+        workspaceContextCache.current.set(workspaceReturnId, context);
+        if (!controller.signal.aborted) setWorkspaceContext(context);
+      } catch {
+        // Service context is optional; never take down the code review for it.
+      }
+    })();
+    return () => controller.abort();
+  }, [currentReviewId, workspaceReturnId]);
 
   // Browser Back from a repository opened via the workspace overview should
   // return to the overview instead of leaving the app.
@@ -894,6 +937,22 @@ export function App() {
         onRefresh={() => void refreshReview()}
       />
 
+      {workspaceContext ? (
+        <ServiceDependencyBar
+          repo={data.meta.repo}
+          repos={workspaceContext.repos}
+          edges={workspaceContext.serviceEdges}
+          onOpenService={(reviewId) => {
+            if (!reviewId || reviewId === currentReviewId) return;
+            setCurrentReviewId(reviewId);
+            void fetchReview(reviewId, true, {
+              fromWorkspace: workspaceReturnId,
+              history: 'push',
+            });
+          }}
+        />
+      ) : null}
+
       <ScanLimitBanner meta={data.meta} />
 
       <div className="flex min-h-0 flex-1">
@@ -942,6 +1001,7 @@ export function App() {
                 ignoredMap={ignoredOverrides}
                 drawerWidth={selectedNode ? drawerWidth : 0}
                 sidebarWidth={sidebarOpen ? sidebarWidth : 0}
+                chromeKey={workspaceContext ? 'service-deps' : ''}
                 onSelect={selectNode}
               />
             ) : (

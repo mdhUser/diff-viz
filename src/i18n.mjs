@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 // CLI / hub / MCP translations. Chinese source strings are the dictionary keys
 // (the same approach as the web UI); the CLI defaults to English.
 const EN = {
@@ -248,6 +250,16 @@ const EN = {
 };
 
 let language = initialLanguage();
+const languageContext = new AsyncLocalStorage();
+
+function currentLanguage() {
+  return languageContext.getStore() ?? language;
+}
+
+/** Keep a hub request's locale isolated across asynchronous continuations. */
+export function withLanguage(value, callback) {
+  return languageContext.run(value === 'zh' ? 'zh' : 'en', callback);
+}
 
 function initialLanguage() {
   const raw = String(process.env.DIFF_VIZ_LANG || '').trim().toLowerCase();
@@ -287,7 +299,7 @@ export function languageFromArgv(argv = process.argv.slice(2), env = process.env
 }
 
 export function t(key, vars) {
-  const template = language === 'zh' ? key : EN[key] ?? key;
+  const template = currentLanguage() === 'zh' ? key : EN[key] ?? key;
   if (!vars) return template;
   return template.replace(/\{(\w+)\}/g, (whole, name) =>
     Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : whole,
@@ -297,7 +309,7 @@ export function t(key, vars) {
 
 /** Localise the generated review scope label for CLI output. */
 export function localizeRangeLabel(label) {
-  if (language === 'zh' || !label) return label;
+  if (currentLanguage() === 'zh' || !label) return label;
   return String(label)
     .replace(/^工作区 · 初始提交$/, 'Workspace · initial commit')
     .replace(/^工作区 · /, 'Workspace · ')

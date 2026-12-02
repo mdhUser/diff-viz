@@ -39,6 +39,7 @@ interface GraphViewProps {
   ignoredMap: Record<string, boolean>;
   drawerWidth?: number;
   sidebarWidth?: number;
+  chromeKey?: string;
   onSelect: (id: string | null) => void;
   onInit?: (instance: ReactFlowInstance) => void;
 }
@@ -130,6 +131,7 @@ function GraphCanvas({
   ignoredMap,
   drawerWidth = 0,
   sidebarWidth = 0,
+  chromeKey = '',
   onSelect,
   onInit,
 }: GraphViewProps) {
@@ -433,7 +435,7 @@ function GraphCanvas({
       positioned={positioned}
       selectedId={selectedId}
       drawerWidth={drawerWidth}
-      resizeKey={`${sidebarWidth}:${drawerWidth}`}
+      resizeKey={`${sidebarWidth}:${drawerWidth}:${chromeKey}`}
     />
     </div>
   );

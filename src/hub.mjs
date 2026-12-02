@@ -36,7 +36,7 @@ import {
   writeJsonAtomic,
 } from './util.mjs';
 import { hubSettingsPath, readHubSettings, writeHubSettings } from './settings.mjs';
-import { getLanguage, setLanguage, t } from './i18n.mjs';
+import { getLanguage, t, withLanguage } from './i18n.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.resolve(__dirname, '..', 'dist');
@@ -1077,8 +1077,6 @@ export async function startHub({
   const handler = async (req, res) => {
     const url = new URL(req.url || '/', 'http://localhost');
     const pathname = decodeURIComponent(url.pathname);
-    const requestedLanguage = String(req.headers['x-diff-viz-lang'] || '').toLowerCase();
-    if (requestedLanguage === 'zh' || requestedLanguage === 'en') setLanguage(requestedLanguage);
 
     try {
       const untrusted = checkRequestTrust(req, { hostnames: allowedHosts });
@@ -1462,7 +1460,11 @@ export async function startHub({
     }
   };
 
-  const server = http.createServer(handler);
+  const server = http.createServer((req, res) => {
+    const requestedLanguage = String(req.headers['x-diff-viz-lang'] || '').toLowerCase();
+    const locale = requestedLanguage === 'zh' || requestedLanguage === 'en' ? requestedLanguage : getLanguage();
+    return withLanguage(locale, () => handler(req, res));
+  });
   let actualPort = port;
   let lastError = null;
   for (let attempt = 0; attempt < 20; attempt += 1) {

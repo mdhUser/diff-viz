@@ -65,16 +65,18 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const [saveError, setSaveError] = useState<string | null>(null);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  const revisionRef = useRef(0);
   const postChain = useRef<Promise<void>>(Promise.resolve());
 
-  const persistToHub = useCallback((next: AppSettings) => {
-    // Serialise writes so a slow request cannot overwrite a newer change.
+  const persistToHub = useCallback((patch: Partial<AppSettings>) => {
+    // Serialise writes so a slow request cannot overwrite a newer change. Send
+    // only fields edited in this browser, not a stale full-settings snapshot.
     postChain.current = postChain.current.then(async () => {
       try {
         const response = await apiFetch('/api/settings', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(next),
+          body: JSON.stringify(patch),
         });
         if (!response.ok) {
           throw new Error(describeResponseFailure(response, await responseErrorDetail(response)));
@@ -89,19 +91,27 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const updateSettings = useCallback(
     (patch: Partial<AppSettings>) => {
       const next = normalizeSettings({ ...settingsRef.current, ...patch });
+      const changedFields: Partial<AppSettings> = {};
+      for (const key of ['language', 'diffLayout', 'commentsExpanded'] as const) {
+        if (Object.prototype.hasOwnProperty.call(patch, key)) Object.assign(changedFields, { [key]: next[key] });
+      }
+      if (Object.keys(changedFields).length === 0) return;
+      revisionRef.current += 1;
       settingsRef.current = next;
       setSettings(next);
       writeCachedSettings(next);
       setSaveError(null);
-      persistToHub(next);
+      persistToHub(changedFields);
     },
     [persistToHub],
   );
 
   // The hub owns the settings so every browser sees the same values.
-  // localStorage is only a first-paint cache, replaced as soon as the hub answers.
+  // localStorage is only a first-paint cache. A local edit made while the
+  // initial GET is in flight wins over that now-stale response.
   useEffect(() => {
     let cancelled = false;
+    const requestRevision = revisionRef.current;
     void (async () => {
       try {
         const response = await apiFetch('/api/settings', { cache: 'no-store' });
@@ -111,11 +121,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         const payload = (await response.json()) as { settings?: unknown; initialized?: boolean };
         if (cancelled) return;
         if (payload.initialized === false) {
-          // First run against this hub: publish the browser's previous settings
-          // instead of discarding the values users configured before this upgrade.
+          // First-run migration must include unedited cached fields too. If the
+          // user edited while this GET was in flight, publish the latest full
+          // snapshot but never apply the stale response to the UI or cache.
           persistToHub(settingsRef.current);
           return;
         }
+        if (requestRevision !== revisionRef.current) return;
         const next = normalizeSettings(payload?.settings);
         settingsRef.current = next;
         setSettings(next);

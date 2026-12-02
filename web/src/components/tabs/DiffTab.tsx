@@ -56,6 +56,37 @@ interface DiffTabProps {
   data: ReviewData;
 }
 
+interface CommentAnchorOverride {
+  collapsed: boolean;
+  defaultExpanded: boolean;
+}
+
+export function collapsedCommentAnchors(
+  anchors: Iterable<string>,
+  commentsExpanded: boolean,
+  overrides: ReadonlyMap<string, CommentAnchorOverride>,
+): Set<string> {
+  const collapsed = new Set<string>();
+  for (const anchor of anchors) {
+    const override = overrides.get(anchor);
+    const isCollapsed =
+      override && override.defaultExpanded === commentsExpanded ? override.collapsed : !commentsExpanded;
+    if (isCollapsed) collapsed.add(anchor);
+  }
+  return collapsed;
+}
+
+export function toggleCommentAnchorOverride(
+  overrides: ReadonlyMap<string, CommentAnchorOverride>,
+  anchor: string,
+  commentsExpanded: boolean,
+): Map<string, CommentAnchorOverride> {
+  const next = new Map(overrides);
+  const collapsed = collapsedCommentAnchors([anchor], commentsExpanded, overrides).has(anchor);
+  next.set(anchor, { collapsed: !collapsed, defaultExpanded: commentsExpanded });
+  return next;
+}
+
 export function DiffTab({ node, data }: DiffTabProps) {
   const { t } = useI18n();
   const { settings } = useSettings();
@@ -92,28 +123,25 @@ export function DiffTab({ node, data }: DiffTabProps) {
     return byAnchor;
   }, [fileComments]);
 
-  // Comment threads follow the Settings default; the gutter bubble marks every
-  // commented line and toggles that one thread.
-  const [collapsedAnchors, setCollapsedAnchors] = useState<Set<string>>(() =>
-    settings.commentsExpanded ? new Set() : new Set(commentsByAnchor.keys()),
+  // Keep only explicit per-anchor choices in state. Refreshing comments or
+  // switching language therefore preserves them; new anchors and a changed
+  // default still follow the current Settings value.
+  const [anchorOverrides, setAnchorOverrides] = useState<ReadonlyMap<string, CommentAnchorOverride>>(new Map());
+  const collapsedAnchors = useMemo(
+    () => collapsedCommentAnchors(commentsByAnchor.keys(), settings.commentsExpanded, anchorOverrides),
+    [commentsByAnchor, settings.commentsExpanded, anchorOverrides],
   );
 
   useEffect(() => {
     setSplitView(settings.diffLayout === 'split');
   }, [settings.diffLayout]);
 
-  useEffect(() => {
-    setCollapsedAnchors(settings.commentsExpanded ? new Set() : new Set(commentsByAnchor.keys()));
-  }, [settings.commentsExpanded, commentsByAnchor]);
-
-  const toggleAnchor = useCallback((anchor: string) => {
-    setCollapsedAnchors((previous) => {
-      const next = new Set(previous);
-      if (next.has(anchor)) next.delete(anchor);
-      else next.add(anchor);
-      return next;
-    });
-  }, []);
+  const toggleAnchor = useCallback(
+    (anchor: string) => {
+      setAnchorOverrides((previous) => toggleCommentAnchorOverride(previous, anchor, settings.commentsExpanded));
+    },
+    [settings.commentsExpanded],
+  );
 
   // The viewer folds `alwaysShowLines` into its memo key, but it does not
   // recompute when only that prop changes; switching it while the diff is

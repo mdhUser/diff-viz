@@ -5,7 +5,7 @@
 [![CI](https://github.com/mdhUser/diff-viz/actions/workflows/ci.yml/badge.svg)](https://github.com/mdhUser/diff-viz/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/mdhUser/diff-viz/blob/main/LICENSE)
 [![npm](https://img.shields.io/npm/v/diff-viz-cli.svg)](https://www.npmjs.com/package/diff-viz-cli)
-[![Changelog](https://img.shields.io/badge/changelog-v1.8.0-blue.svg)](https://github.com/mdhUser/diff-viz/blob/main/CHANGELOG.md)
+[![Changelog](https://img.shields.io/badge/changelog-v1.13.0-blue.svg)](https://github.com/mdhUser/diff-viz/blob/main/CHANGELOG.md)
 
 **See who a change affects before you start reviewing it.**
 
@@ -166,7 +166,7 @@ Data format and HTTP API: **[docs/data-contract.md](https://github.com/mdhUser/d
 
 ## Version and compatibility
 
-Current version **1.12.1**. Since 1.0.0 the public contract (CLI flags, data format v2, hub HTTP API, agent annotation JSON) is frozen: no breaking changes within 1.x; breaking changes go to 2.0.0. Old single-file review data is still readable and upgrades automatically.
+Current version **1.13.0**. Since 1.0.0 the public contract (CLI flags, data format v2, hub HTTP API, agent annotation JSON) is frozen: no breaking changes within 1.x; breaking changes go to 2.0.0. Old single-file review data is still readable and upgrades automatically.
 
 See [CHANGELOG.md](https://github.com/mdhUser/diff-viz/blob/main/CHANGELOG.md).
 
