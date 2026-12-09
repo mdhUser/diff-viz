@@ -200,12 +200,6 @@ npm run build
 
 Zero runtime dependencies; Node.js >= 20. See [docs/development.md](https://github.com/mdhUser/diff-viz/blob/main/docs/development.md).
 
-## Support the project
-
-If diff-viz saves you time, you can buy the author a coffee via WeChat:
-
-<img src="https://raw.githubusercontent.com/mdhUser/diff-viz/main/docs/reward-wechat.jpg" alt="WeChat reward QR code" width="280" />
-
 ## License
 
 MIT — see [LICENSE](LICENSE).

@@ -177,12 +177,6 @@ diff-viz skill install --agent dsh      # 或 claude / cursor / antigravity
 | [docs/roadmap.md](https://github.com/mdhUser/diff-viz/blob/main/docs/roadmap.md) | 泳道 / 配置 / 数据库视图 / PR-MR 接入的迭代计划与后续提议 |
 | [docs/pull-requests.md](https://github.com/mdhUser/diff-viz/blob/main/docs/pull-requests.md) | 远端 PR/MR 列表、鉴权、自建实例、CLI 用法与限制 |
 
-## 打赏作者
-
-如果这个工具帮你节省了时间，欢迎微信扫码打赏，感谢支持。
-
-<img src="https://raw.githubusercontent.com/mdhUser/diff-viz/main/docs/reward-wechat.jpg" alt="微信赞赏码" width="280" />
-
 ## License
 
 MIT
